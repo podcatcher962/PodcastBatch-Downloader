@@ -20,6 +20,12 @@ if SCRIPT_DIR not in sys.path:
 from xyzcore import *
 from xyzcore import _api_get, _api_post
 
+def _res_path(name):
+    """打包后资源在 _MEIPASS；源码运行则取脚本目录"""
+    base = getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(__file__)))
+    return os.path.join(base, name)
+
+
 class App:
     def __init__(self, root):
         self.root = root
@@ -41,6 +47,10 @@ class App:
         self._check_epoch = 0
         self._downloading, self._sort_asc = False, True
         root.title("XiaoYuZhou DL v" + self.VERSION)
+        try:
+            root.iconbitmap(default=_res_path("xiaoyuzhou.ico"))
+        except Exception:
+            pass
         root.geometry("1050x660")
         root.configure(bg="#F0F0F0")
         self._build_menu()
