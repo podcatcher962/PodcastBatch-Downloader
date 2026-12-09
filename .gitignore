@@ -22,7 +22,10 @@ Thumbs.db
 *.db
 *.log
 *.txt
-!podcast_ids.txt
+!podcast_ids.example.txt
+settings.json
+settings.local.json
+crash.log
 
 # Media (never commit)
 *.mp3

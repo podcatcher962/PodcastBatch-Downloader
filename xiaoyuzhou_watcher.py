@@ -4,7 +4,7 @@
 Little Universe Podcast Downloader
 """
 
-import os, sys, re, queue, traceback, threading, datetime
+import os, sys, re, json, queue, traceback, threading, datetime
 import tkinter as tk
 from tkinter import ttk, messagebox, scrolledtext, filedialog
 from concurrent.futures import ThreadPoolExecutor
@@ -24,6 +24,15 @@ class App:
     def __init__(self, root):
         self.root = root
         self.settings = load_settings()
+        # 首次运行：下载目录自动建好，并落一份配置方便手改
+        try:
+            _dd = self.settings.get("download_dir") or os.path.join(APP_DIR, "downloads")
+            self.settings["download_dir"] = _dd
+            os.makedirs(_dd, exist_ok=True)
+            if not os.path.exists(SETTINGS_PATH):
+                save_settings(self.settings)
+        except Exception:
+            pass
         self.log_q = queue.Queue()
         self.logfile = open(os.path.join(APP_DIR, "guilog.txt"), "a", encoding="utf-8")
         self.logfile.write("\n\n===== %s =====\n" % datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S"))
@@ -31,7 +40,7 @@ class App:
         self.pending, self.checked, self.episode_map = {}, {}, {}
         self._check_epoch = 0
         self._downloading, self._sort_asc = False, True
-        root.title("XiaoYuZhou DL")
+        root.title("XiaoYuZhou DL v" + self.VERSION)
         root.geometry("1050x660")
         root.configure(bg="#F0F0F0")
         self._build_menu()
@@ -91,14 +100,96 @@ class App:
             "六、本软件不破解、不篡改、不逆向工程\n"
             "    小宇宙平台的任何加密或保护措施。\n\n"
             "    使用即表示您已同意以上全部条款。"))
-        hm.add_command(label="关于", command=lambda: messagebox.showinfo("关于",
-            "小宇宙播客下载器 v1.0\n\n"
-            "基于小宇宙公开 API\n"
-            "Python 3 + tkinter GUI\n"
-            "纯本地运行，无数据上传\n\n"
-            "仅供个人学习与测试使用\n"
-            "请勿用于商业用途"))
+        hm.add_command(label="关于", command=self._show_about)
         menubar.add_cascade(label="帮助", menu=hm)
+
+    # ---------------- 关于 ----------------
+    VERSION = "1.2"
+    REPO_URL = "https://github.com/podcatcher962/PodcastBatch-Downloader"
+    API_URL = ("https://api.github.com/repos/podcatcher962/"
+               "PodcastBatch-Downloader/releases/latest")
+    SITE_URL = "https://podcatcher962.github.io/"
+
+    @staticmethod
+    def _open_url(url):
+        """只放行自家地址，防止被改过的包把按钮指向任意站点。"""
+        u = (url or "").strip()
+        if not (u.startswith("https://github.com/podcatcher962/") or
+                u.startswith("https://podcatcher962.github.io/")):
+            return False
+        try:
+            import webbrowser
+            return bool(webbrowser.open(u))
+        except Exception:
+            return False
+
+    def _check_update(self):
+        """按下才发一次 GET，8 秒超时。只说两句话。"""
+        import urllib.request
+        try:
+            req = urllib.request.Request(
+                self.API_URL,
+                headers={"User-Agent": "XiaoYuZhou-DL/" + self.VERSION})
+            with urllib.request.urlopen(req, timeout=8) as r:
+                data = json.loads(r.read().decode("utf-8"))
+            latest = str(data.get("tag_name") or "").strip().lstrip("vV")
+        except Exception as e:
+            messagebox.showwarning(
+                "检查更新",
+                "这次没连上 GitHub，过一会儿再试。\n（%s）" % type(e).__name__)
+            return
+        if latest and latest != self.VERSION:
+            messagebox.showinfo(
+                "检查更新",
+                "有新版本 %s。\n到官方页面下载：\n%s" % (latest, self.REPO_URL + "/releases/latest"))
+        else:
+            messagebox.showinfo("检查更新", "已是最新（v%s）。" % self.VERSION)
+
+    def _show_about(self):
+        win = tk.Toplevel(self.root)
+        win.title("关于")
+        win.geometry("640x600")
+        win.transient(self.root)
+
+        tk.Label(win, text="小宇宙 · 播客下载器",
+                 font=("Microsoft YaHei UI", 13, "bold")).pack(pady=(14, 0))
+        tk.Label(win, text="v" + self.VERSION, fg="#777",
+                 font=("Microsoft YaHei UI", 9)).pack(pady=(2, 10))
+
+        body = tk.Text(win, height=16, width=72, wrap="word", bg="#FFFFFF",
+                       fg="#333333", relief="flat", padx=12, pady=10,
+                       font=("Microsoft YaHei UI", 9),
+                       selectbackground="#BBDEFB")
+        body.pack(fill="both", expand=True, padx=16)
+        body.insert("end",
+            "基于小宇宙公开 API，需要一个自己的登录令牌。\n"
+            "Python 3 + tkinter，ffmpeg 负责 M4A→MP3 转码。\n\n"
+            "MIT License\n"
+            "Copyright (c) 2026 永远的兰兰\n"
+            "(Lanlan Eternal)\n\n"
+            "许可要求就两条，两样都在这份包里：上面那行版权署名，"
+            "和 MIT 许可全文（仓库里的 LICENSE 文件）。\n\n"
+            "本软件以 MIT 许可发布。欢迎任何人 fork、修改、再分发——包括做成"
+            "你自己的版本，都不用事先告知作者。官方构建只在本仓库的 Releases "
+            "发布；其它账号下的同名项目由各自的作者维护，版本号与构建也由他们决定。\n\n"
+            "你的令牌、手机号、下载记录只存在本机 settings.json 与数据库里，"
+            "不会上传到任何服务器。平时不联网；只有你点「检查更新」时，"
+            "才向 GitHub 发一次请求，不带你的任何信息。\n\n"
+            "© 永远的兰兰 · Lanlan Eternal")
+        body.configure(state="disabled")
+
+        btns = tk.Frame(win)
+        btns.pack(pady=10)
+        for text, cmd in (
+                ("打开 GitHub 仓库", lambda: self._open_url(self.REPO_URL)),
+                ("检查更新", self._check_update),
+                ("兰兰软件集 · 看更多小工具", lambda: self._open_url(self.SITE_URL))):
+            tk.Button(btns, text=text, command=cmd, bg="#E0E0E0", fg="#333",
+                      font=("Microsoft YaHei UI", 9), relief="flat",
+                      padx=14, pady=6, cursor="hand2").pack(side="left", padx=5)
+
+        tk.Label(win, text=self.REPO_URL, fg="#1565C0",
+                 font=("Consolas", 9)).pack(pady=(0, 12))
 
     def _build_main_tab(self):
         f = ttk.Frame(self.notebook); self.notebook.add(f, text="下载中心")
